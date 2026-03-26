@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yummy Healthy App</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --pink: #FF85A1; --soft: #FFF0F3; --mint: #B9FBC0; }
+        body { font-family: 'Hind Siliguri', sans-serif; background: #FFF9FA; margin: 0; padding-bottom: 80px; }
+        
+        /* Cute Search Bar Section */
+        .header-box { background: white; padding: 20px; border-radius: 0 0 30px 30px; box-shadow: 0 4px 15px rgba(255,133,161,0.1); position: sticky; top: 0; z-index: 1000; }
+        .search-container { position: relative; display: flex; align-items: center; }
+        .search-bar { width: 100%; padding: 12px 15px 12px 40px; border-radius: 20px; border: 2px solid var(--soft); background: var(--soft); outline: none; transition: 0.3s; font-size: 15px; }
+        .search-bar:focus { border-color: var(--pink); background: white; }
+        .search-icon { position: absolute; left: 15px; color: var(--pink); font-size: 18px; }
+
+        /* Bottom Nav */
+        .bottom-nav { position: fixed; bottom: 15px; left: 15px; right: 15px; background: white; height: 65px; border-radius: 25px; display: flex; justify-content: space-around; align-items: center; box-shadow: 0 8px 25px rgba(0,0,0,0.1); z-index: 1000; }
+        .nav-item { text-align: center; cursor: pointer; color: #bbb; transition: 0.3s; font-size: 11px; font-weight: 700; }
+        .nav-item.active { color: var(--pink); transform: scale(1.1); }
+        .nav-item i { font-size: 20px; display: block; margin-bottom: 2px; }
+
+        /* Feed */
+        .container { padding: 15px; }
+        .story-card { background: white; border-radius: 25px; margin-bottom: 20px; overflow: hidden; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+        .story-img { width: 100%; height: 300px; object-fit: cover; }
+        .recipe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .recipe-card { background: white; border-radius: 20px; overflow: hidden; position: relative; box-shadow: 0 5px 15px rgba(0,0,0,0.03); }
+        .recipe-card img { width: 100%; height: 130px; object-fit: cover; }
+        .like-btn { position: absolute; top: 10px; right: 10px; background: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 6px rgba(0,0,0,0.1); cursor: pointer; }
+
+        /* Modal */
+        #modal { display: none; position: fixed; bottom: 0; width: 100%; height: 85%; background: white; border-radius: 30px 30px 0 0; z-index: 2000; box-shadow: 0 -10px 30px rgba(0,0,0,0.1); animation: up 0.4s; overflow-y: auto; }
+        @keyframes up { from {transform: translateY(100%)} to {transform: translateY(0)} }
+        .modal-body { padding: 25px; }
+    </style>
+</head>
+<body>
+
+<div class="header-box">
+    <div class="search-container">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="search" class="search-bar" placeholder="খাবার বা গল্প খুঁজুন..." oninput="searchData()">
+    </div>
+</div>
+
+<div class="container" id="main-area">
+    <!-- Items load here -->
+</div>
+
+<div class="bottom-nav">
+    <div class="nav-item active" onclick="switchTab('recipes', this)"><i>🍲</i>খাবার</div>
+    <div class="nav-item" onclick="switchTab('stories', this)"><i>📸</i>গল্প</div>
+    <div class="nav-item" onclick="switchTab('saved', this)"><i>💖</i>পছন্দ</div>
+</div>
+
+<!-- Details Modal -->
+<div id="modal">
+    <div style="width:40px; height:5px; background:#ddd; margin:15px auto; border-radius:10px;" onclick="closeModal()"></div>
+    <img id="m-img" style="width:100%; height:250px; object-fit:cover;">
+    <div class="modal-body">
+        <h2 id="m-title" style="color:var(--pink); margin-top:0;"></h2>
+        <div style="color:#ffca08; margin-bottom:15px;">⭐⭐⭐⭐⭐</div>
+        <p id="m-desc" style="line-height:1.7; color:#555;"></p>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyAFK9_KCVVsNXI0JDhYaa-zFAEKbruyG_g",
+        authDomain: "d-game-3d8cb.firebaseapp.com",
+        databaseURL: "https://d-game-3d8cb-default-rtdb.firebaseio.com",
+        projectId: "d-game-3d8cb",
+        storageBucket: "d-game-3d8cb.firebasestorage.app",
+        messagingSenderId: "1034411554977",
+        appId: "1:1034411554977:web:120cbca9e8b18fc63cd8e0"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let currentTab = 'recipes';
+    let allData = [];
+    let savedIds = JSON.parse(localStorage.getItem('my_saved')) || [];
+
+    function switchTab(tab, el) {
+        currentTab = tab;
+        document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+        el.classList.add('active');
+        loadData();
+    }
+
+    function loadData() {
+        const area = document.getElementById('main-area');
+        area.innerHTML = "লোড হচ্ছে... ✨";
+        
+        db.ref(currentTab === 'saved' ? 'recipes' : currentTab).on('value', snap => {
+            allData = [];
+            snap.forEach(child => {
+                const item = child.val();
+                item.id = child.key;
+                if(currentTab === 'saved' && !savedIds.includes(item.id)) return;
+                allData.push(item);
+            });
+            render(allData);
+        });
+    }
+
+    function render(dataList) {
+        const area = document.getElementById('main-area');
+        area.innerHTML = "";
+        
+        if(currentTab === 'stories') {
+            dataList.forEach(item => {
+                area.innerHTML += `
+                    <div class="story-card">
+                        <img src="${item.img}" class="story-img">
+                        <div style="padding:15px;">
+                            <h3 style="margin:0;">${item.title}</h3>
+                            <p style="font-size:14px; color:#777;">${item.content}</p>
+                        </div>
+                    </div>`;
+            });
+        } else {
+            area.innerHTML = `<div class="recipe-grid" id="rg"></div>`;
+            const rg = document.getElementById('rg');
+            dataList.forEach(item => {
+                const isLiked = savedIds.includes(item.id);
+                rg.innerHTML += `
+                    <div class="recipe-card">
+                        <img src="${item.img}" onclick='openModal(${JSON.stringify(item)})'>
+                        <div style="padding:10px; font-weight:bold; font-size:14px; text-align:center;">${item.title}</div>
+                        <div class="like-btn" onclick="toggleLike('${item.id}')">${isLiked?'💖':'🤍'}</div>
+                    </div>`;
+            });
+        }
+    }
+
+    function searchData() {
+        const term = document.getElementById('search').value.toLowerCase();
+        const filtered = allData.filter(i => i.title.toLowerCase().includes(term));
+        render(filtered);
+    }
+
+    function toggleLike(id) {
+        if(savedIds.includes(id)) savedIds = savedIds.filter(i => i !== id);
+        else savedIds.push(id);
+        localStorage.setItem('my_saved', JSON.stringify(savedIds));
+        loadData();
+    }
+
+    function openModal(item) {
+        document.getElementById('m-img').src = item.img;
+        document.getElementById('m-title').innerText = item.title;
+        document.getElementById('m-desc').innerText = item.content;
+        document.getElementById('modal').style.display = 'block';
+    }
+
+    function closeModal() { document.getElementById('modal').style.display = 'none'; }
+
+    loadData();
+</script>
+</body>
+</html>
